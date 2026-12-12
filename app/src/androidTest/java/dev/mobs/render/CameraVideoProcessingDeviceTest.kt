@@ -61,9 +61,13 @@ class CameraVideoProcessingDeviceTest {
                     verify(CaptureRequest.CONTROL_AE_MODE, info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES), CaptureRequest.CONTROL_AE_MODE_ON)
                     verify(CaptureRequest.CONTROL_AWB_MODE, info.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES), CaptureRequest.CONTROL_AWB_MODE_AUTO)
                     val focusModes = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
-                    verify(CaptureRequest.CONTROL_AF_MODE, focusModes,
-                        if (focusModes?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true)
-                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO else CaptureRequest.CONTROL_AF_MODE_OFF)
+                    for (focus in dev.mobs.scene.CameraFocus.entries) {
+                        val configured = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                            configureVideoProcessing(info, focus = focus)
+                        }.build()
+                        assertEquals(cameraFocusMode(focusModes, focus) ?: defaults.get(CaptureRequest.CONTROL_AF_MODE),
+                            configured.get(CaptureRequest.CONTROL_AF_MODE))
+                    }
                     verify(CaptureRequest.NOISE_REDUCTION_MODE, info.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES), CaptureRequest.NOISE_REDUCTION_MODE_FAST)
                     verify(CaptureRequest.EDGE_MODE, info.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES), CaptureRequest.EDGE_MODE_FAST)
                     verify(CaptureRequest.TONEMAP_MODE, info.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES), CaptureRequest.TONEMAP_MODE_FAST)

@@ -66,12 +66,16 @@ class SceneEditorDeviceTest {
         } }
         compose.onNodeWithTag("scene-source-${source.id}").performClick()
         compose.onNodeWithText("Video stabilization").performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("Vivid").performScrollTo().performClick()
+        compose.onNodeWithText("Responsive").performScrollTo().performClick()
         compose.onNodeWithText("180°").performScrollTo().performClick()
         compose.onNodeWithText("Save", useUnmergedTree = true).performClick()
         compose.runOnIdle {
             val camera = saved.single().sources.single()
             assertEquals(180, camera.rotation)
             assertFalse(camera.stabilizationEnabled)
+            assertEquals(dev.mobs.scene.CameraColorProfile.VIVID, camera.colorProfile)
+            assertEquals(dev.mobs.scene.CameraFocus.RESPONSIVE, camera.focus)
         }
     }
 

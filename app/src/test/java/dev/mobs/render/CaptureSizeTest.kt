@@ -36,6 +36,11 @@ class CaptureSizeTest {
         assertEquals(full, cameraCaptureSize(sizes, full, full, front.copy(bounds = SourceBounds(width = .5f))))
         assertEquals(hd, cameraCaptureSize(sizes, hd, full, front.copy(bounds = SourceBounds())))
     }
+    @Test fun frontMainCanUseFullResolutionOnlyWhenAdvertised() {
+        val main = front.copy(bounds = SourceBounds())
+        assertEquals(full, cameraCaptureSize(sizes, hd, full, main, mainCamera = true))
+        assertEquals(hd, cameraCaptureSize(listOf(hd, small), hd, full, main, mainCamera = true))
+    }
     @Test fun rotationAccountsForThePixelsDiscardedByCenterCrop() {
         assertEquals(hd, cameraCaptureSize(sizes, hd, full, front.copy(rotation = 90)))
         assertEquals(hd, cameraCaptureSize(sizes, hd, full, front.copy(rotation = 270)))

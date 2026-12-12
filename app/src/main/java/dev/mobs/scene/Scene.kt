@@ -18,6 +18,9 @@ data class SourceBounds(val x: Float = 0f, val y: Float = 0f, val width: Float =
     companion object { const val MIN_SIZE = 0.04f }
 }
 
+enum class CameraColorProfile(val label: String) { NATURAL("Natural"), VIVID("Vivid") }
+enum class CameraFocus(val label: String) { SMOOTH("Smooth"), RESPONSIVE("Responsive") }
+
 data class SceneSource(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -35,6 +38,8 @@ data class SceneSource(
     val color: Int = 0xFF17231F.toInt(),
     val rotation: Int = 0,
     val stabilizationEnabled: Boolean = true,
+    val colorProfile: CameraColorProfile = CameraColorProfile.NATURAL,
+    val focus: CameraFocus = CameraFocus.SMOOTH,
 ) {
     init {
         require(id.isNotBlank() && id.length <= 64)

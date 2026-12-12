@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+December 12, 2026. Version code 15.
+
+- Select Natural or Vivid in Camera controls or the scene editor. New sources start on Natural. Saved scenes keep Vivid until changed.
+- Choose Smooth or Responsive autofocus per camera. Mobs falls back to other supported focus modes and retries persistent focus failures.
+- Main front cameras can capture at 1080p in supported dual-camera configurations. Camera sampling uses higher precision when available.
+
 ## 0.4.0
 
 November 21, 2026. Version code 14.

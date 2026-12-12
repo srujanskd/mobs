@@ -140,6 +140,8 @@ class SceneViewModel(private val store: SceneStore, private val io: CoroutineDis
                         zoom = if (switchedCamera || before.zoom != source.zoom || before == source) source.zoom else old.zoom,
                         mirrored = if (before.mirrored != source.mirrored) source.mirrored else old.mirrored,
                         rotation = if (before.rotation != source.rotation) source.rotation else old.rotation,
+                        colorProfile = if (before.colorProfile != source.colorProfile) source.colorProfile else old.colorProfile,
+                        focus = if (before.focus != source.focus) source.focus else old.focus,
                         stabilizationEnabled = if (before.stabilizationEnabled != source.stabilizationEnabled)
                             source.stabilizationEnabled else old.stabilizationEnabled,
                     ))

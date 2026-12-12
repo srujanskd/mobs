@@ -34,6 +34,7 @@ internal fun CaptureRequest.Builder.configureVideoProcessing(
     info: CameraCharacteristics,
     level: VideoProcessing = VideoProcessing.FULL,
     stabilizationEnabled: Boolean = true,
+    focus: dev.mobs.scene.CameraFocus = dev.mobs.scene.CameraFocus.SMOOTH,
 ) {
     /** Sets the first advertised mode; leaves the template default when none is advertised. */
     fun prefer(key: CaptureRequest.Key<Int>, modes: IntArray?, vararg choices: Int) {
@@ -44,10 +45,9 @@ internal fun CaptureRequest.Builder.configureVideoProcessing(
     prefer(CaptureRequest.CONTROL_MODE, info.get(CameraCharacteristics.CONTROL_AVAILABLE_MODES), CaptureRequest.CONTROL_MODE_AUTO)
     prefer(CaptureRequest.CONTROL_AE_MODE, info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES), CaptureRequest.CONTROL_AE_MODE_ON)
     prefer(CaptureRequest.CONTROL_AWB_MODE, info.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES), CaptureRequest.CONTROL_AWB_MODE_AUTO)
-    val focus = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
-    val focusMode = if (focus?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true)
-        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO else CaptureRequest.CONTROL_AF_MODE_OFF
-    prefer(CaptureRequest.CONTROL_AF_MODE, focus, focusMode)
+    cameraFocusMode(info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES), focus)?.let {
+        set(CaptureRequest.CONTROL_AF_MODE, it)
+    }
     val noise = info.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
     if (minimal) prefer(CaptureRequest.NOISE_REDUCTION_MODE, noise, CaptureRequest.NOISE_REDUCTION_MODE_OFF, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
     else prefer(CaptureRequest.NOISE_REDUCTION_MODE, noise, CaptureRequest.NOISE_REDUCTION_MODE_FAST)

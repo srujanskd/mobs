@@ -33,6 +33,8 @@ class SceneStore(private val file: File) {
                         url = if (version >= 2) input.readUTF() else "",
                         rotation = if (version >= 3) input.readInt() else 0,
                         stabilizationEnabled = if (version >= 4) input.readBoolean() else true,
+                        colorProfile = if (version >= 5) CameraColorProfile.valueOf(input.readUTF()) else CameraColorProfile.VIVID,
+                        focus = if (version >= 5) CameraFocus.valueOf(input.readUTF()) else CameraFocus.SMOOTH,
                     )
                 }
                 Scene(id, name, sources)
@@ -73,6 +75,8 @@ class SceneStore(private val file: File) {
                         output.writeUTF(source.url)
                         output.writeInt(source.rotation)
                         output.writeBoolean(source.stabilizationEnabled)
+                        output.writeUTF(source.colorProfile.name)
+                        output.writeUTF(source.focus.name)
                     }
                 }
                 output.flush()
@@ -86,7 +90,7 @@ class SceneStore(private val file: File) {
 
     companion object {
         private const val MAGIC = 0x4D4F4253
-        private const val VERSION = 4
+        private const val VERSION = 5
         private const val MAX_BYTES = 2_000_000L
     }
 }

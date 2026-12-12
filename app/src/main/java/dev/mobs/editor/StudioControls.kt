@@ -95,6 +95,22 @@ internal fun CameraSourceControls(source: dev.mobs.scene.SceneSource, scene: dev
         }
         Switch(checked = stabilizationOn, onCheckedChange = null, enabled = !inset)
     }
+    Text("Color profile", style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        dev.mobs.scene.CameraColorProfile.entries.forEach { profile ->
+            FilterChip(selected = source.colorProfile == profile, onClick = { onChange(source.copy(colorProfile = profile)) },
+                label = { Text(profile.label) })
+        }
+    }
+    Text("Autofocus", style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        dev.mobs.scene.CameraFocus.entries.forEach { focus ->
+            FilterChip(selected = source.focus == focus, onClick = { onChange(source.copy(focus = focus)) },
+                label = { Text(focus.label) })
+        }
+    }
+    Text("Try Responsive for quick changes in distance. Available focus modes depend on the lens.",
+        style = MaterialTheme.typography.bodySmall, color = Color(0xFF93A1B8))
     Text("Rotation correction", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(0, 90, 180, 270).forEach { angle ->

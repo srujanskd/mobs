@@ -1,7 +1,7 @@
 package dev.mobs.render
 
 /**
- * GLSL for the "vivid" look applied to every camera layer, close to the punchy, slightly warm
+ * GLSL for the "vivid" look available on each camera layer, close to the punchy, slightly warm
  * rendering of iPhone video. It runs per pixel in the compositor, so preview and stream match,
  * and costs a few ALU ops per fragment with no extra texture reads or passes.
  *

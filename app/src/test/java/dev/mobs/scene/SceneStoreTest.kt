@@ -13,6 +13,7 @@ class SceneStoreTest {
     @Test fun allSourcePropertiesAndSceneOrderSurviveReload() {
         val scene = Scene(name = "ನಗರ 🎥", sources = SourceKind.entries.map { kind -> SceneSource(
             name = kind.name, kind = kind, bounds = SourceBounds(0.1f, 0.2f, 0.3f, 0.4f),
+            colorProfile = CameraColorProfile.VIVID, focus = CameraFocus.RESPONSIVE,
             rotation = 180, mirrored = true, stabilizationEnabled = false, zoom = 2f, url = "https://example.com/widget?token=private",
             visible = false, locked = true, opacity = 0.6f, text = "Hello\nನಮಸ್ಕಾರ 👋", media = "owned-image.png", color = 0xFF445566.toInt(),
         ) })
@@ -35,6 +36,8 @@ class SceneStoreTest {
         val source = collection.active.sources.single()
         assertFalse(source.mirrored)
         assertTrue(source.stabilizationEnabled)
+        assertEquals(CameraColorProfile.VIVID, source.colorProfile)
+        assertEquals(CameraFocus.SMOOTH, source.focus)
         assertEquals(1f, source.zoom)
         assertEquals(SourceKind.FRONT_CAMERA, source.kind)
         store().save(collection)

@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
@@ -29,6 +30,7 @@ import android.os.Looper
 import android.util.Size
 import android.view.Surface
 import androidx.core.graphics.createBitmap
+import dev.mobs.scene.CameraColorProfile
 import dev.mobs.scene.Scene
 import dev.mobs.scene.SceneSource
 import dev.mobs.scene.SourceKind
@@ -441,7 +443,7 @@ internal class SceneRenderer(
             val old = previous?.sources?.firstOrNull { it.kind == kind }
             val source = value.sources.first { it.kind == kind }
             if (insetChanged || input.zoom.state.failed || old?.zoom != source.zoom ||
-                old.stabilizationEnabled != source.stabilizationEnabled) {
+                old.focus != source.focus || old.stabilizationEnabled != source.stabilizationEnabled) {
                 input.session?.let { setRepeating(input, it, kind) }
             }
         }
@@ -522,7 +524,9 @@ internal class SceneRenderer(
             val fallback = if (kinds.size == 2 && source.kind == SourceKind.FRONT_CAMERA) CaptureSize(1280, 720) else CaptureSize(width, height)
             val supported = characteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(SurfaceTexture::class.java).orEmpty().map { CaptureSize(it.width, it.height) }
-            val selected = if (adaptive) cameraCaptureSize(supported, fallback, CaptureSize(width, height), source) else fallback
+            val output = CaptureSize(width, height)
+            val selected = if (adaptive) cameraCaptureSize(supported, fallback, output, source,
+                mainCamera = kinds.size == 2 && source.kind != insetCamera(value)) else fallback
             source.kind to Size(selected.width, selected.height)
         }
     }
@@ -670,11 +674,11 @@ internal class SceneRenderer(
         val effective = zoom.coerceIn(zoomRange?.lower ?: 1f, zoomRange?.upper ?: info.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f)
         val command = next ?: input.zoom.request(effective)
         publishZoom(input, kind)
-        val request = requireNotNull(input.device).createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+        val builder = requireNotNull(input.device).createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
             setTag(command)
             addTarget(input.surface)
             set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
-            configureVideoProcessing(info, profile.processing, source.stabilizationEnabled)
+            configureVideoProcessing(info, profile.processing, source.stabilizationEnabled, source.focus)
             // The compositor owns rotation. Disable compatibility rotation when the camera allows it.
             if (Build.VERSION.SDK_INT >= 31 && info.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES)
                     ?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP_NONE) == true) {
@@ -692,20 +696,39 @@ internal class SceneRenderer(
                     set(CaptureRequest.SCALER_CROP_REGION, android.graphics.Rect(sensor.left + dx, sensor.top + dy, sensor.right - dx, sensor.bottom - dy))
                 }
             }
-        }.build()
-        session.setRepeatingRequest(request, object : CameraCaptureSession.CaptureCallback() {
+        }
+        val repeating = builder.build()
+        session.setRepeatingRequest(repeating, object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: android.hardware.camera2.TotalCaptureResult) {
                 if (released || input.session !== session || cameras[kind] !== input) return
                 val tag = request.tag as? ZoomCommand ?: return
-                val reported = if (Build.VERSION.SDK_INT >= 30 && zoomRange != null) result.get(android.hardware.camera2.CaptureResult.CONTROL_ZOOM_RATIO)
-                    else result.get(android.hardware.camera2.CaptureResult.SCALER_CROP_REGION)?.let { crop ->
+                val reported = if (Build.VERSION.SDK_INT >= 30 && zoomRange != null) result.get(CaptureResult.CONTROL_ZOOM_RATIO)
+                    else result.get(CaptureResult.SCALER_CROP_REGION)?.let { crop ->
                         info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.let { sensor -> sensor.width().toFloat() / crop.width().coerceAtLeast(1) }
                     }
                 val following = input.zoom.observe(tag, reported)
+                if (input.repeating === repeating && following == null) {
+                    val trigger = input.focus.trigger(
+                        request.get(CaptureRequest.CONTROL_AF_MODE),
+                        result.get(CaptureResult.CONTROL_AF_STATE),
+                        result.get(CaptureResult.CONTROL_AF_SCENE_CHANGE) == CaptureResult.CONTROL_AF_SCENE_CHANGE_DETECTED,
+                        android.os.SystemClock.elapsedRealtime(),
+                    )
+                    if (trigger != null) {
+                        // The built repeating request stays immutable, including its idle trigger.
+                        try {
+                            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, trigger)
+                            session.capture(builder.build(), null, handler)
+                        } catch (_: Exception) {
+                            // A rejected optional focus pulse must not interrupt the broadcast.
+                        }
+                    }
+                }
                 publishZoom(input, kind)
                 if (following != null) runSafely { setRepeating(input, session, kind, following) }
             }
         }, handler)
+        input.repeating = repeating
         input.requestedFps = chosen
     }
 
@@ -774,7 +797,7 @@ internal class SceneRenderer(
             with(source.bounds) {
                 GLES20.glViewport((x * this@SceneRenderer.width).toInt(), ((1f - y - height) * this@SceneRenderer.height).toInt(), (width * this@SceneRenderer.width).toInt(), (height * this@SceneRenderer.height).toInt())
             }
-            drawQuad(camera != null, id, if (camera != null) cameraMatrix(camera, source) else identity, source.opacity)
+            drawQuad(camera != null, id, if (camera != null) cameraMatrix(camera, source) else identity, source.opacity, source.colorProfile)
         }
         EGLExt.eglPresentationTimeANDROID(display, eglSurface, System.nanoTime())
         check(EGL14.eglSwapBuffers(display, eglSurface)) { "Scene output surface was lost" }
@@ -795,7 +818,7 @@ internal class SceneRenderer(
     }
 
     /** Draws a full-viewport quad; the caller sets viewport, framebuffer and blending. */
-    private fun drawQuad(external: Boolean, textureId: Int, matrix: FloatArray, opacity: Float) {
+    private fun drawQuad(external: Boolean, textureId: Int, matrix: FloatArray, opacity: Float, profile: CameraColorProfile) {
         GLES20.glUseProgram(if (external) programCamera else program2d)
         val locations = requireNotNull(if (external) locationsCamera else locations2d)
         val position = locations.position
@@ -807,6 +830,7 @@ internal class SceneRenderer(
         GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 0, uv)
         GLES20.glUniformMatrix4fv(locations.matrix, 1, false, matrix, 0)
         GLES20.glUniform1f(locations.opacity, opacity)
+        if (external) GLES20.glUniform1i(locations.vivid, if (profile == CameraColorProfile.VIVID) 1 else 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(if (external) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D, textureId)
         GLES20.glUniform1i(locations.texture, 0)
@@ -835,7 +859,7 @@ internal class SceneRenderer(
                 check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE)
                 GLES20.glViewport(0, 0, w, h)
                 GLES20.glDisable(GLES20.GL_BLEND)
-                drawQuad(true, camera.id, cameraMatrix(camera, source), 1f)
+                drawQuad(true, camera.id, cameraMatrix(camera, source), 1f, source.colorProfile)
                 val pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
                 GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
                 val raw = createBitmap(w, h)
@@ -892,12 +916,13 @@ internal class SceneRenderer(
             return id
         }
         val vertex = shader(GLES20.GL_VERTEX_SHADER, "attribute vec4 aPosition; attribute vec2 aTexCoord; uniform mat4 uMatrix; varying vec2 vTexCoord; void main() { gl_Position = aPosition; vTexCoord = (uMatrix * vec4(aTexCoord,0.0,1.0)).xy; }")
-        // Camera layers get the vivid grade; text, images and web overlays keep their exact colors.
+        // Keep camera texture coordinates precise enough to address individual 1080p pixels.
         val fragment = shader(GLES20.GL_FRAGMENT_SHADER, if (external)
             "#extension GL_OES_EGL_image_external : require\n" +
-                "precision mediump float; varying vec2 vTexCoord; uniform samplerExternalOES uTexture; uniform float uOpacity;\n" +
+                "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" +
+                "varying vec2 vTexCoord; uniform bool uVivid; uniform samplerExternalOES uTexture; uniform float uOpacity;\n" +
                 CAMERA_COLOR_GRADE_GLSL +
-                "void main() { vec4 t = texture2D(uTexture, vTexCoord); gl_FragColor = vec4(grade(t.rgb), t.a) * uOpacity; }"
+                "void main() { vec4 t = texture2D(uTexture, vTexCoord); if (uVivid) t.rgb = grade(t.rgb); gl_FragColor = t * uOpacity; }"
         else
             "precision mediump float; varying vec2 vTexCoord; uniform sampler2D uTexture; uniform float uOpacity; void main() { gl_FragColor = texture2D(uTexture, vTexCoord) * uOpacity; }")
         val program = GLES20.glCreateProgram()
@@ -914,12 +939,15 @@ internal class SceneRenderer(
         val position = GLES20.glGetAttribLocation(program, "aPosition")
         val texCoord = GLES20.glGetAttribLocation(program, "aTexCoord")
         val matrix = GLES20.glGetUniformLocation(program, "uMatrix")
+        val vivid = GLES20.glGetUniformLocation(program, "uVivid")
         val opacity = GLES20.glGetUniformLocation(program, "uOpacity")
         val texture = GLES20.glGetUniformLocation(program, "uTexture")
     }
     private data class StaticTexture(val id: Int, val key: List<Any>)
     private class CameraInput(val cameraId: String, val id: Int, val texture: SurfaceTexture, val surface: Surface, val orientation: CameraOrientation, val size: Size, val characteristics: CameraCharacteristics) {
         val zoom = CameraZoomController()
+        val focus = CameraFocusControl()
+        var repeating: CaptureRequest? = null
         var lastZoomState: dev.mobs.scene.CameraZoomState? = null
         var device: CameraDevice? = null
         var session: CameraCaptureSession? = null
