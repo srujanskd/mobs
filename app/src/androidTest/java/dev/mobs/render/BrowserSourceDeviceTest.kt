@@ -186,6 +186,35 @@ class BrowserSourceDeviceTest {
         assertEquals(stopped, frames.get())
     }
 
+    @Test fun chatKeepsOutputScaleWithoutVirtualDisplay() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext() = this
+            override fun getSystemService(name: String): Any? =
+                if (name == DISPLAY_SERVICE) null else super.getSystemService(name)
+        }
+        val initial = CountDownLatch(1)
+        val resized = CountDownLatch(1)
+        val html = """<meta name="viewport" content="width=device-width,initial-scale=1">
+            <body style="margin:0"><div style="width:100px;height:100px;background:lime"></div>
+            <div style="width:100%;height:50px;background:blue"></div></body>"""
+        val url = "data:text/html," + URLEncoder.encode(html, "UTF-8").replace("+", "%20")
+        val source = BrowserSource(context, url, 320, 180) { bitmap, complete ->
+            try {
+                if (Color.green(bitmap.getPixel(95, 50)) > 240 && Color.alpha(bitmap.getPixel(105, 50)) == 0 &&
+                    Color.blue(bitmap.getPixel(bitmap.width - 5, 120)) > 240) {
+                    if (bitmap.width == 320) initial.countDown() else resized.countDown()
+                }
+            } finally { complete() }
+        }
+        try {
+            assertTrue("100px chat item must start at output scale", initial.await(5, TimeUnit.SECONDS))
+            source.setViewport(1, 1, false)
+            source.setViewport(640, 360, true)
+            assertTrue("100px chat item must retain its width", resized.await(5, TimeUnit.SECONDS))
+        } finally { source.close() }
+    }
+
     @Test fun pageLaysOutAtOneCssPixelPerOutputPixel() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val rendered = CountDownLatch(1)

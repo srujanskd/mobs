@@ -60,8 +60,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -88,6 +89,8 @@ import dev.mobs.stream.CameraFacing
 import dev.mobs.stream.CameraStatus
 import dev.mobs.stream.ConnectionState
 import dev.mobs.stream.DestinationProblem
+import dev.mobs.stream.HeatMode
+import dev.mobs.stream.VideoProfile
 import dev.mobs.stream.SessionRecorder
 import dev.mobs.stream.StreamService
 import dev.mobs.stream.StreamDestination
@@ -141,7 +144,7 @@ fun CameraScreen(
     val launchLogoPicker = {
         pickLogo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
-    var fillPreview by rememberSaveable { mutableStateOf(true) }
+    var fillPreview by rememberSaveable { mutableStateOf(false) }
     var previewOff by rememberSaveable { mutableStateOf(false) }
     if (showScenes && collection != null) {
         SceneEditor(
@@ -212,9 +215,9 @@ fun CameraScreen(
                 Text(state.profileError, style = MaterialTheme.typography.bodyMedium)
             }
         } else key(session?.engine) {
-            EnginePreview(viewModel, state.video.fps, Modifier.fillMaxSize().testTag("studio-preview"), onPinch)
+            EnginePreview(viewModel, state.video, fillPreview, state.heatMode,
+                Modifier.align(Alignment.Center).testTag("studio-preview"), onPinch)
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .7f)))))
         Box(Modifier.fillMaxSize().displayCutoutPadding().padding(16.dp)) {
             Column(Modifier.align(Alignment.TopStart).background(Color(0xB30C1018), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -736,26 +739,30 @@ private fun DestinationProblem.message() = when (this) {
  * released whenever the screen is gone, and per-frame work never travels through Compose state.
  */
 @Composable
-private fun EnginePreview(
+internal fun EnginePreview(
     viewModel: CameraViewModel,
-    fps: Int,
+    video: VideoProfile,
+    fill: Boolean,
+    heatMode: HeatMode,
     modifier: Modifier = Modifier,
     onPinch: ((Float, Boolean) -> Unit)? = null,
 ) {
     val latestPinch by rememberUpdatedState(onPinch)
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    // Fit at the output aspect so wide phones can display all 1920x1080 pixels
+    // without spending part of the buffer on black bars.
+    val preview = if (fill) modifier.fillMaxSize() else modifier.aspectRatio(video.width.toFloat() / video.height)
     AndroidView(
-        modifier = modifier,
+        modifier = preview.onSizeChanged { size = it },
+        update = { view ->
+            if (size.width > 0 && size.height > 0) {
+                val buffer = dev.mobs.render.previewBufferSize(size.width, size.height, reduced = heatMode != HeatMode.NORMAL)
+                view.holder.setFixedSize(buffer.width, buffer.height)
+            }
+        },
         factory = { context ->
             SurfaceView(context).apply {
                 setOnTouchListener(PreviewPinchZoom(context) { latestPinch })
-                // A phone-sized buffer can exceed the broadcast resolution. SurfaceFlinger
-                // scales this smaller preview; touch coordinates still use the full view.
-                addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-                    if (right > left && bottom > top) {
-                        val size = dev.mobs.render.previewBufferSize(right - left, bottom - top)
-                        holder.setFixedSize(size.width, size.height)
-                    }
-                }
                 holder.addCallback(
                     object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
@@ -763,7 +770,7 @@ private fun EnginePreview(
                             // instead of refreshing faster than the preview ever changes.
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 holder.surface.setFrameRate(
-                                    fps.toFloat(),
+                                    video.fps.toFloat(),
                                     Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
                                 )
                             }

@@ -102,6 +102,10 @@ internal fun CameraSourceControls(source: dev.mobs.scene.SceneSource, scene: dev
                 label = { Text(profile.label) })
         }
     }
+    if (source.colorProfile == dev.mobs.scene.CameraColorProfile.VIVID) {
+        Text("Vivid adds contrast and color and slightly lowers exposure on supported cameras. Try Natural in low light.",
+            style = MaterialTheme.typography.bodySmall, color = Color(0xFF93A1B8))
+    }
     Text("Autofocus", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         dev.mobs.scene.CameraFocus.entries.forEach { focus ->

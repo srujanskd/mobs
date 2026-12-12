@@ -185,6 +185,63 @@ class SceneRendererDeviceTest {
         } finally { renderer.stop(); reader.close() }
     }
 
+    @Test fun chatKeepsPixelSizeAcrossSceneCuts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val errors = CopyOnWriteArrayList<String>()
+        val reader = ImageReader.newInstance(640, 360, PixelFormat.RGBA_8888, 3)
+        val html = """<meta name="viewport" content="width=device-width,initial-scale=1">
+            <body style="margin:0"><div style="width:100px;height:100vh;background:lime"></div></body>"""
+        val holdWideFrames = java.util.concurrent.atomic.AtomicBoolean(true)
+        val delayNarrowFrame = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pending = java.util.concurrent.CompletableFuture<() -> Unit>()
+        val renderer = SceneRenderer(context, context.cacheDir, 640, 360, 30, error = errors::add,
+            browserFactory = { ctx, _, w, h, failed, frame ->
+                val url = "data:text/html," + java.net.URLEncoder.encode(html, "UTF-8").replace("+", "%20")
+                BrowserSource(ctx, url, w, h, failed) { bitmap, complete ->
+                    // Simulate a busy WebView between the cut and its first new-size snapshot.
+                    when {
+                        bitmap.width == 640 && holdWideFrames.get() -> complete()
+                        bitmap.width == 320 && delayNarrowFrame.compareAndSet(true, false) ->
+                            pending.complete { frame(bitmap, complete) }
+                        else -> frame(bitmap, complete)
+                    }
+                }
+            })
+        val chat = SceneSource(name = "Chat", kind = SourceKind.BROWSER, url = "https://chat.example/widget")
+        val narrow = Scene(name = "Inset", sources = listOf(chat.copy(bounds = SourceBounds(width = .5f))))
+        val blue = SceneSource(name = "Background", kind = SourceKind.COLOR, color = android.graphics.Color.BLUE)
+        val wide = Scene(name = "Full", sources = listOf(blue, chat))
+        val away = Scene(name = "Away", sources = emptyList())
+        try {
+            renderer.start(reader.surface, narrow)
+            awaitPixel(reader, 95, 90, 0, 255, 0)
+            renderer.update(away)
+            awaitPixel(reader, 95, 90, 0, 0, 0)
+            renderer.update(narrow)
+            awaitPixel(reader, 95, 90, 0, 255, 0)
+            awaitPixel(reader, 105, 90, 0, 0, 0)
+            delayNarrowFrame.set(true)
+            val lateUpload = pending.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            renderer.update(wide)
+            awaitPixel(reader, 500, 90, 0, 0, 255)
+            awaitPixel(reader, 105, 90, 0, 0, 255)
+            lateUpload()
+            // Wait for a new output frame after the late upload was processed.
+            renderer.update(wide.update(blue.copy(color = android.graphics.Color.RED)))
+            awaitPixel(reader, 500, 90, 255, 0, 0)
+            // The 100 CSS pixel bar must never stretch to 200 pixels.
+            awaitPixel(reader, 105, 90, 255, 0, 0)
+            holdWideFrames.set(false)
+            awaitPixel(reader, 95, 90, 0, 255, 0)
+            awaitPixel(reader, 105, 90, 255, 0, 0)
+            renderer.update(narrow)
+            awaitPixel(reader, 500, 90, 0, 0, 0)
+            awaitPixel(reader, 95, 90, 0, 255, 0)
+            awaitPixel(reader, 105, 90, 0, 0, 0)
+            assertTrue(errors.toString(), errors.isEmpty())
+        } finally { renderer.stop(); reader.close() }
+    }
+
     @Test fun browserStateSurvivesSceneCutsAndDifferentSourceIds() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val errors = CopyOnWriteArrayList<String>()

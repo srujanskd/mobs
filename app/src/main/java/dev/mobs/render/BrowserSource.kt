@@ -27,7 +27,6 @@ internal class BrowserSource(
     private var width: Int,
     private var height: Int,
     private val onError: () -> Unit = {},
-    private val renderScale: Float = 1f,
     fps: Int = 30,
     private val onFrame: (Bitmap, () -> Unit) -> Unit,
 ) {
@@ -131,10 +130,11 @@ internal class BrowserSource(
             override fun invalidate(l: Int, t: Int, r: Int, b: Int) { dirty = true; super.invalidate(l, t, r, b) }
         }.apply {
             setBackgroundColor(Color.TRANSPARENT)
-            // WebView applies this percentage in physical pixels: 100 at 3x density shrinks the
-            // page into the top-left third. Scale by the context density so 1 is always 100%.
-            setInitialScale((renderScale * webContext.resources.displayMetrics.density * 100).toInt())
+            // The capture bitmap is in output pixels, even on the phone display fallback.
+            setInitialScale(100)
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            settings.setSupportZoom(false)
+            settings.textZoom = 100
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -170,11 +170,15 @@ internal class BrowserSource(
     /** Keep the document and its live connections; only stop bitmap work while off scene. */
     fun setViewport(width: Int, height: Int, active: Boolean) {
         main.post {
-            if (closed || (this.width == width && this.height == height && this.active == active)) return@post
-            this.width = width
-            this.height = height
+            // Hiding a chat should not change its display or trigger a page reflow on return.
+            val resized = active && (this.width != width || this.height != height)
+            if (closed || (!resized && this.active == active)) return@post
             this.active = active
-            if (active) try { display?.resize(width, height, OUTPUT_DENSITY_DPI) } catch (_: RuntimeException) {}
+            if (resized) {
+                this.width = width
+                this.height = height
+                try { display?.resize(width, height, OUTPUT_DENSITY_DPI) } catch (_: RuntimeException) {}
+            }
             dirty = true
             choreographer.removeFrameCallback(tick)
             nextFrameNs = 0L

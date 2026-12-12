@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+December 12, 2026. Version code 16.
+
+- The preview opens in Fit mode at up to 1080p, without the dark gradient. Fill is still available. Moderate heat reduces the preview to 720p.
+- Vivid adds more contrast and saturation, keeps neutral white balance and requests about −⅓ EV where supported. Natural stays unchanged.
+- Resizing a chat overlay on a scene change discards images from its old size while the page stays live. Web overlays also keep 100% scale when a private display is unavailable.
+
 ## 0.4.1
 
 December 12, 2026. Version code 15.

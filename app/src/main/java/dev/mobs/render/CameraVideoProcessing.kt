@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.os.Build
+import dev.mobs.scene.CameraColorProfile
 import dev.mobs.stream.HeatMode
+import kotlin.math.roundToInt
 
 /**
  * How much ISP work a camera request asks for. The main camera always uses [FULL]. The inset of
@@ -35,6 +37,7 @@ internal fun CaptureRequest.Builder.configureVideoProcessing(
     level: VideoProcessing = VideoProcessing.FULL,
     stabilizationEnabled: Boolean = true,
     focus: dev.mobs.scene.CameraFocus = dev.mobs.scene.CameraFocus.SMOOTH,
+    colorProfile: CameraColorProfile = CameraColorProfile.NATURAL,
 ) {
     /** Sets the first advertised mode; leaves the template default when none is advertised. */
     fun prefer(key: CaptureRequest.Key<Int>, modes: IntArray?, vararg choices: Int) {
@@ -44,6 +47,15 @@ internal fun CaptureRequest.Builder.configureVideoProcessing(
     val minimal = level == VideoProcessing.MINIMAL
     prefer(CaptureRequest.CONTROL_MODE, info.get(CameraCharacteristics.CONTROL_AVAILABLE_MODES), CaptureRequest.CONTROL_MODE_AUTO)
     prefer(CaptureRequest.CONTROL_AE_MODE, info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES), CaptureRequest.CONTROL_AE_MODE_ON)
+    if (colorProfile == CameraColorProfile.VIVID) {
+        // Protect bright colors before they clip. Camera2 compensation is in lens-specific steps.
+        val range = info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val step = info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat()
+        if (range != null && range.lower < 0 && step != null && step > 0f && step <= .5f) {
+            val steps = (-1f / 3f / step).roundToInt().coerceIn(range.lower, range.upper)
+            set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, steps)
+        }
+    }
     prefer(CaptureRequest.CONTROL_AWB_MODE, info.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES), CaptureRequest.CONTROL_AWB_MODE_AUTO)
     cameraFocusMode(info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES), focus)?.let {
         set(CaptureRequest.CONTROL_AF_MODE, it)

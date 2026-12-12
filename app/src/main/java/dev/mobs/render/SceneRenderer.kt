@@ -106,11 +106,20 @@ internal class SceneRenderer(
     private val cameraSourceMatrix = FloatArray(16)
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
     private val textures = mutableMapOf<String, StaticTexture>()
-    private class BrowserEntry {
+    private class BrowserEntry(var width: Int, var height: Int) {
         lateinit var source: BrowserSource
         var texture: Int? = null
-        var textureWidth = 0
-        var textureHeight = 0
+
+        // The GL thread switches bounds before the main thread can resize the live document.
+        // Never stretch the last snapshot, or accept a late upload for the previous viewport.
+        fun setViewport(w: Int, h: Int) {
+            if (width == w && height == h) return
+            width = w
+            height = h
+            texture?.let { GLES20.glDeleteTextures(1, intArrayOf(it), 0) }
+            texture = null
+            source.setViewport(w, h, active = w > 0 && h > 0)
+        }
     }
     // Keep one live document per exact widget URL across scene cuts, including hidden
     // sources. Hidden documents retain chat state but do no bitmap capture or GL uploads.
@@ -359,21 +368,15 @@ internal class SceneRenderer(
             textures.remove(id)?.let { GLES20.glDeleteTextures(1, intArrayOf(it.id), 0) }
         }
         val visibleBrowsers = visible.filter { it.kind == SourceKind.BROWSER && it.url.isNotEmpty() }.groupBy { it.url }
-        browsers.filterKeys { it !in visibleBrowsers }.values.forEach {
-            it.source.setViewport(1, 1, false)
-            it.texture?.let { id -> GLES20.glDeleteTextures(1, intArrayOf(id), 0) }
-            it.texture = null
-            it.textureWidth = 0
-            it.textureHeight = 0
-        }
+        browsers.filterKeys { it !in visibleBrowsers }.values.forEach { it.setViewport(0, 0) }
         visibleBrowsers.forEach { (url, sources) ->
             val w = (width * sources.maxOf { it.bounds.width }).toInt().coerceAtLeast(1)
             val h = (height * sources.maxOf { it.bounds.height }).toInt().coerceAtLeast(1)
             val existing = browsers[url]
             if (existing != null) {
-                existing.source.setViewport(w, h, true)
+                existing.setViewport(w, h)
             } else {
-                val entry = BrowserEntry()
+                val entry = BrowserEntry(w, h)
                 browsers[url] = entry
                 entry.source = browserFactory(appContext, url, w, h, { handler.post {
                     // Ignore callbacks from a document replaced by an explicit refresh.
@@ -387,18 +390,13 @@ internal class SceneRenderer(
                 } }) { bitmap, complete ->
                     if (released || !handler.post {
                         try {
-                            if (!released && browsers[url] === entry && scene?.sources?.any {
-                                    it.kind == SourceKind.BROWSER && it.url == url && it.visible && it.opacity > 0f
-                                } == true) {
-                                val id = entry.texture ?: texture(GLES20.GL_TEXTURE_2D).also { entry.texture = it }
+                            if (!released && browsers[url] === entry &&
+                                bitmap.width == entry.width && bitmap.height == entry.height) {
+                                val previousTexture = entry.texture
+                                val id = previousTexture ?: texture(GLES20.GL_TEXTURE_2D).also { entry.texture = it }
                                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-                                if (entry.textureWidth != bitmap.width || entry.textureHeight != bitmap.height) {
-                                    GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-                                    entry.textureWidth = bitmap.width
-                                    entry.textureHeight = bitmap.height
-                                } else {
-                                    GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
-                                }
+                                if (previousTexture == null) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+                                else GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
                                 browserUploads++
                                 browserUploadBytes += bitmap.width.toLong() * bitmap.height * 4
                             }
@@ -443,7 +441,7 @@ internal class SceneRenderer(
             val old = previous?.sources?.firstOrNull { it.kind == kind }
             val source = value.sources.first { it.kind == kind }
             if (insetChanged || input.zoom.state.failed || old?.zoom != source.zoom ||
-                old.focus != source.focus || old.stabilizationEnabled != source.stabilizationEnabled) {
+                old.colorProfile != source.colorProfile || old.focus != source.focus || old.stabilizationEnabled != source.stabilizationEnabled) {
                 input.session?.let { setRepeating(input, it, kind) }
             }
         }
@@ -678,7 +676,7 @@ internal class SceneRenderer(
             setTag(command)
             addTarget(input.surface)
             set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
-            configureVideoProcessing(info, profile.processing, source.stabilizationEnabled, source.focus)
+            configureVideoProcessing(info, profile.processing, source.stabilizationEnabled, source.focus, source.colorProfile)
             // The compositor owns rotation. Disable compatibility rotation when the camera allows it.
             if (Build.VERSION.SDK_INT >= 31 && info.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES)
                     ?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP_NONE) == true) {

@@ -12,6 +12,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.mobs.scene.CameraColorProfile
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -60,6 +61,18 @@ class CameraVideoProcessingDeviceTest {
                     verify(CaptureRequest.CONTROL_MODE, info.get(CameraCharacteristics.CONTROL_AVAILABLE_MODES), CaptureRequest.CONTROL_MODE_AUTO)
                     verify(CaptureRequest.CONTROL_AE_MODE, info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES), CaptureRequest.CONTROL_AE_MODE_ON)
                     verify(CaptureRequest.CONTROL_AWB_MODE, info.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES), CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                    val exposure = CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION
+                    assertEquals("Natural preserves camera metering", defaults.get(exposure), actual.get(exposure))
+                    val vivid = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                        configureVideoProcessing(info, colorProfile = CameraColorProfile.VIVID)
+                    }.build()
+                    val range = info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+                    val step = info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat()
+                    if (range != null && range.lower < 0 && step != null && step > 0f && step <= .5f) {
+                        val steps = requireNotNull(vivid.get(exposure))
+                        assertTrue("Vivid should protect highlights on camera $id", steps < 0 && range.contains(steps))
+                        assertTrue(steps * step >= -.5f)
+                    } else assertEquals(defaults.get(exposure), vivid.get(exposure))
                     val focusModes = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                     for (focus in dev.mobs.scene.CameraFocus.entries) {
                         val configured = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {

@@ -14,13 +14,19 @@ class CaptureSizeTest {
     private val front = SceneSource(name = "Front", kind = SourceKind.FRONT_CAMERA,
         bounds = SourceBounds(.64f, .6f, .32f, .32f))
 
-    @Test fun previewPreservesDisplayAspectWithoutPhoneResolutionBuffers() {
-        assertEquals(CaptureSize(1280, 576), previewBufferSize(2400, 1080))
-        assertEquals(CaptureSize(576, 1280), previewBufferSize(1080, 2400))
-        assertEquals(CaptureSize(1280, 720), previewBufferSize(1920, 1080))
-        assertEquals(CaptureSize(640, 480), previewBufferSize(640, 480))
+    @Test fun normalPreviewRetainsFullHdDetail() {
+        assertEquals(full, previewBufferSize(1920, 1080))
+        assertEquals(full, previewBufferSize(3840, 2160))
+        assertEquals(CaptureSize(1920, 864), previewBufferSize(2400, 1080))
+    }
+
+    @Test fun warmPreviewPreservesDisplayAspectWithin720p() {
+        assertEquals(CaptureSize(1280, 576), previewBufferSize(2400, 1080, reduced = true))
+        assertEquals(CaptureSize(576, 1280), previewBufferSize(1080, 2400, reduced = true))
+        assertEquals(CaptureSize(1280, 720), previewBufferSize(1920, 1080, reduced = true))
+        assertEquals(CaptureSize(640, 480), previewBufferSize(640, 480, reduced = true))
         for (w in 100..3000 step 113) for (h in 100..3000 step 137) {
-            val result = previewBufferSize(w, h)
+            val result = previewBufferSize(w, h, reduced = true)
             assertTrue(result.width <= w && result.height <= h)
             assertTrue(result.pixels <= 1280L * 720)
             assertTrue("Aspect error must stay within rounding one buffer pixel",

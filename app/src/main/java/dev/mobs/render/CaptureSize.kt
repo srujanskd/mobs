@@ -37,9 +37,11 @@ internal fun cameraCaptureSize(
     }.minByOrNull { it.pixels } ?: ceiling
 }
 
-/** Keep the display aspect ratio while bounding preview GPU work to 720p. */
-internal fun previewBufferSize(width: Int, height: Int): CaptureSize {
+/** Avoid a downscale/upscale round trip on 1080p screens. Keep the 720p budget under heat. */
+internal fun previewBufferSize(width: Int, height: Int, reduced: Boolean = false): CaptureSize {
     require(width > 0 && height > 0)
-    val scale = minOf(1.0, 1280.0 / maxOf(width, height), 720.0 / minOf(width, height))
+    val longEdge = if (reduced) 1280 else 1920
+    val shortEdge = if (reduced) 720 else 1080
+    val scale = minOf(1.0, longEdge.toDouble() / maxOf(width, height), shortEdge.toDouble() / minOf(width, height))
     return CaptureSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
 }
