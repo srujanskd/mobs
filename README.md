@@ -8,7 +8,7 @@ The product scope and device acceptance gates are in [the Android streaming plan
 
 ## Download
 
-Download [mobs-v0.4.2.apk](https://github.com/srujanskd/mobs/releases/download/v0.4.2/mobs-v0.4.2.apk) for Android 10 or newer. The optimized APK uses the same testing key as v0.4.1 and supports in-place upgrades. See the [release notes](https://github.com/srujanskd/mobs/releases/tag/v0.4.2), [SHA-256 checksum](https://github.com/srujanskd/mobs/releases/download/v0.4.2/SHA256SUMS), and [changelog](CHANGELOG.md).
+Download [mobs-v0.4.3.apk](https://github.com/srujanskd/mobs/releases/download/v0.4.3/mobs-v0.4.3.apk) for Android 10 or newer. The optimized APK uses the same testing key as v0.4.2 and supports in-place upgrades. See the [release notes](https://github.com/srujanskd/mobs/releases/tag/v0.4.3), [SHA-256 checksum](https://github.com/srujanskd/mobs/releases/download/v0.4.3/SHA256SUMS), and [changelog](CHANGELOG.md).
 
 ## Heat management
 

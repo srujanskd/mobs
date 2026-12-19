@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3
+
+December 19, 2026. Version code 17.
+
+- Chat widgets receive their full overlay dimensions before the page loads.
+- Mobs checks for enlarged WebView content during scene changes and requests a return to 100% scale without reloading chat. The reported dual-camera to single-camera transition still needs verification on the affected phone.
+
 ## 0.4.2
 
 December 12, 2026. Version code 16.

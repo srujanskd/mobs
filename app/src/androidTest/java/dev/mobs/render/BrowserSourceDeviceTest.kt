@@ -186,6 +186,35 @@ class BrowserSourceDeviceTest {
         assertEquals(stopped, frames.get())
     }
 
+    @Test fun chatCanMeasureItsBottomEdgeBeforeFirstCapture() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val visible = CountDownLatch(1)
+        // Cache geometry once, like a widget that positions messages at startup.
+        val html = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <body style="margin:0"><div id="message" style="position:absolute;background:lime;height:32px"></div>
+            <script>
+              const row = document.getElementById('message')
+              row.style.top = (window.innerHeight - 32) + 'px'
+              row.style.width = window.innerWidth + 'px'
+            </script></body>"""
+        val url = "data:text/html," + URLEncoder.encode(html, "UTF-8").replace("+", "%20")
+        lateinit var source: BrowserSource
+        instrumentation.runOnMainSync {
+            source = BrowserSource(instrumentation.targetContext, url, 320, 180) { bitmap, complete ->
+                try {
+                    if (bitmap.getPixel(310, 170) == Color.GREEN && Color.alpha(bitmap.getPixel(310, 140)) == 0)
+                        visible.countDown()
+                } finally { complete() }
+            }
+            source.setViewport(0, 0, false)
+        }
+        try {
+            Thread.sleep(1500) // Allow the page to initialize without a capture tick.
+            source.setViewport(320, 180, true)
+            assertTrue("Chat row missing at bottom of overlay", visible.await(10, TimeUnit.SECONDS))
+        } finally { source.close() }
+    }
+
     @Test fun chatKeepsOutputScaleWithoutVirtualDisplay() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val context = object : android.content.ContextWrapper(app) {

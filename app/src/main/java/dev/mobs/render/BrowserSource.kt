@@ -35,6 +35,7 @@ internal class BrowserSource(
     @Volatile private var closed = false
     private var web: WebView? = null
     private var display: VirtualDisplay? = null
+    private val pageScale = BrowserScale()
     private var failed = false
     private var active = true
     private val choreographer by lazy { Choreographer.getInstance() }
@@ -80,8 +81,15 @@ internal class BrowserSource(
                     lastCaptureNs = frameTimeNanos
                     // A detached WebView has no parent to service requestLayout after DOM changes.
                     if (view.isLayoutRequested || view.width != width || view.height != height) {
-                        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-                        view.layout(0, 0, width, height)
+                        layoutViewport(view)
+                    }
+                    pageScale.takeCorrection()?.let { factor ->
+                        android.util.Log.i("MobsRender", "Web overlay ${width}x$height correcting zoom by $factor")
+                        view.zoomBy(factor)
+                        // Give Chromium one frame to apply zoom before uploading the page.
+                        dirty = true
+                        complete()
+                        return
                     }
                     bitmap.eraseColor(Color.TRANSPARENT)
                     if (!failed) view.draw(Canvas(bitmap))
@@ -96,6 +104,14 @@ internal class BrowserSource(
                 }
             }
         }
+    }
+
+    private fun layoutViewport(view: WebView) {
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, width, height)
     }
 
     private fun discardIdleBuffer() {
@@ -133,7 +149,6 @@ internal class BrowserSource(
             // The capture bitmap is in output pixels, even on the phone display fallback.
             setInitialScale(100)
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            settings.setSupportZoom(false)
             settings.textZoom = 100
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -149,6 +164,10 @@ internal class BrowserSource(
                     if (report) onError()
                     return true
                 }
+                override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+                    pageScale.changed(newScale)
+                    dirty = true
+                }
                 override fun onPageFinished(view: WebView, url: String) { dirty = true }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     !isBrowserUrl(request.url.toString())
@@ -159,8 +178,9 @@ internal class BrowserSource(
                     if (!closed && request.isForMainFrame) { failed = true; onError() }
                 }
             }
-            measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-            layout(0, 0, width, height)
+            // A widget may cache its viewport during startup, before the first capture.
+            // Inside apply, unqualified width/height are the new WebView's (both zero).
+            layoutViewport(this)
             loadUrl(url)
         }
         choreographer.postFrameCallback(tick)
@@ -174,6 +194,7 @@ internal class BrowserSource(
             val resized = active && (this.width != width || this.height != height)
             if (closed || (!resized && this.active == active)) return@post
             this.active = active
+            if (active) pageScale.viewportChanged()
             if (resized) {
                 this.width = width
                 this.height = height
