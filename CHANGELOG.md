@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+December 20, 2026. Version code 18.
+
+- Add, edit, select, and delete named connections from the gear menu. The camera screen shows the selected name before you go live.
+- Mobs remembers the last selection and keeps your existing destination on upgrade. Saved connections are encrypted on the device.
+- Stream to a local RTMP server without authentication by entering the full publish URL and leaving the stream key blank. YouTube still requires a key.
+
 ## 0.4.3
 
 December 19, 2026. Version code 17.

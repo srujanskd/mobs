@@ -4,13 +4,13 @@ import java.net.URI
 import java.net.URISyntaxException
 
 /**
- * An RTMP(S) ingest server plus the stream key appended to it. The key is a credential: it never
+ * An RTMP(S) ingest server plus an optional stream key appended to it. The key is a credential: it never
  * appears in [toString], logs, or [ConnectionState], which carry [server] only.
  */
 class StreamDestination private constructor(val server: String, val streamKey: String) {
 
     /** The full `rtmps://host/app/streamKey` URL handed to the engine. */
-    val endpoint: String get() = "$server/$streamKey"
+    val endpoint: String get() = if (streamKey.isEmpty()) server else "$server/$streamKey"
 
     override fun equals(other: Any?) =
         other is StreamDestination && other.server == server && other.streamKey == streamKey
@@ -36,7 +36,7 @@ class StreamDestination private constructor(val server: String, val streamKey: S
                 uri.host.isNullOrEmpty() -> DestinationProblem.SERVER_MALFORMED
                 // RTMP needs an application name, e.g. YouTube's `/live2`.
                 uri.path.isNullOrEmpty() || uri.path == "/" -> DestinationProblem.SERVER_APP_MISSING
-                key.isEmpty() -> DestinationProblem.KEY_BLANK
+                key.isEmpty() && uri.host.lowercase().let { it == "youtube.com" || it.endsWith(".youtube.com") } -> DestinationProblem.KEY_BLANK
                 key.any { it.isWhitespace() } -> DestinationProblem.KEY_WHITESPACE
                 else -> null
             }
@@ -56,6 +56,9 @@ sealed interface DestinationResult {
 }
 
 enum class DestinationProblem {
+    LOADING,
+    NAME_BLANK,
+    NAME_TAKEN,
     SERVER_SCHEME,
     SERVER_MALFORMED,
     SERVER_APP_MISSING,

@@ -21,7 +21,7 @@
 
     <string name="action_go_live">Go live</string>
     <string name="action_stop_stream">Stop</string>
-    <string name="action_stream_setup">Stream setup</string>
+    <string name="action_stream_setup">Connections</string>
     <string name="action_set_up_stream">Set up stream</string>
 
     <string name="connection_offline">Offline</string>
@@ -53,13 +53,23 @@
     <string name="thermal_emergency">emergency, cannot go live</string>
     <string name="thermal_shutdown">shutting down</string>
 
-    <string name="setup_title">Stream setup</string>
-    <string name="setup_body">Copy the stream URL and stream key from YouTube Studio → Go live → Stream. The key is stored encrypted on this device.</string>
+    <string name="setup_title">Connections</string>
+    <string name="setup_add">Add connection</string>
+    <string name="setup_edit_title">Edit connection</string>
+    <string name="setup_edit">Edit</string>
+    <string name="setup_delete">Delete</string>
+    <string name="setup_confirm_delete">Delete “%1$s”?</string>
+    <string name="setup_name">Connection name</string>
+    <string name="setup_name_blank">Enter a connection name.</string>
+    <string name="setup_name_taken">Choose a different name for this connection.</string>
+    <string name="setup_loading">Loading connections…</string>
+    <string name="setup_save_failed">Changes are temporary. Check your connection selection after restarting Mobs.</string>
+    <string name="setup_body">For YouTube, use the stream key from YouTube Studio. For local streaming without authentication, enter the full URL (e.g. rtmp://192.168.1.5/live/irl) and leave the key blank.</string>
     <string name="setup_server">Stream URL</string>
-    <string name="setup_key">Stream key</string>
+    <string name="setup_key">Stream key (optional for local RTMP)</string>
     <string name="setup_show_key">Show</string>
     <string name="setup_hide_key">Hide</string>
-    <string name="setup_save">Save</string>
+    <string name="setup_save">Save and select</string>
     <string name="setup_cancel">Cancel</string>
     <string name="setup_error_scheme">The stream URL must start with rtmps:// or rtmp://.</string>
     <string name="setup_error_malformed">The stream URL is not a valid address.</string>

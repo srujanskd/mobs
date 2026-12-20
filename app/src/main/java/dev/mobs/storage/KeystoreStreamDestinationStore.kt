@@ -5,7 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
-import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONException
 import dev.mobs.stream.DestinationResult
 import dev.mobs.stream.StreamDestination
 import kotlinx.coroutines.Dispatchers
@@ -19,50 +21,57 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Stores the server in plain preferences and the stream key encrypted with an AES-GCM key that
- * never leaves the Android Keystore. Backup is disabled for the app, so neither leaves the device.
- */
+/** Encrypt the entire list, including full publish URLs, with the existing Keystore key. */
 class KeystoreStreamDestinationStore(context: Context) : StreamDestinationStore {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    override suspend fun load(): StreamDestination? = withContext(Dispatchers.IO) {
-        val server = prefs.getString(KEY_SERVER, null) ?: return@withContext null
-        val sealed = prefs.getString(KEY_STREAM_KEY, null) ?: return@withContext null
-        val streamKey = try {
-            decrypt(sealed)
-        } catch (e: Exception) {
-            when {
-                e is IllegalArgumentException -> Log.w(TAG, "Saved stream key is corrupt", e)
-                // The Keystore key can be invalidated, e.g. by a lock-screen reset. Ask again.
-                e.isKeystoreFailure() -> Log.w(TAG, "Saved stream key is unreadable", e)
-                else -> throw e
+    override suspend fun load(): List<StreamConnection> = withContext(Dispatchers.IO) {
+        try {
+            val sealed = prefs.getString(KEY_CONNECTIONS, null)
+            if (sealed == null) {
+                // Keep the legacy entry until the first successful list write.
+                val server = prefs.getString(KEY_SERVER, null) ?: return@withContext emptyList()
+                val key = prefs.getString(KEY_STREAM_KEY, null) ?: return@withContext emptyList()
+                val result = StreamDestination.parse(server, decrypt(key))
+                return@withContext if (result is DestinationResult.Valid) {
+                    listOf(StreamConnection.legacy(result.destination))
+                } else emptyList()
             }
-            return@withContext null
+            val entries = JSONArray(decrypt(sealed))
+            buildList {
+                for (i in 0 until entries.length()) {
+                    val entry = entries.getJSONObject(i)
+                    val result = StreamDestination.parse(entry.getString("server"), entry.getString("key"))
+                    if (result is DestinationResult.Valid) {
+                        add(StreamConnection(entry.getString("name"), result.destination))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (!e.isKeystoreFailure() && e !is IllegalArgumentException && e !is JSONException) throw e
+            Log.w(TAG, "Saved connections are unreadable")
+            emptyList()
         }
-        (StreamDestination.parse(server, streamKey) as? DestinationResult.Valid)?.destination
     }
 
-    override suspend fun save(destination: StreamDestination) = withContext(Dispatchers.IO) {
+    override suspend fun save(connections: List<StreamConnection>): Boolean = withContext(Dispatchers.IO) {
         try {
-            val sealed = encrypt(destination.streamKey)
-            // Already on the IO dispatcher, so write synchronously and know it reached disk.
-            prefs.edit(commit = true) {
-                putString(KEY_SERVER, destination.server)
-                putString(KEY_STREAM_KEY, sealed)
+            val entries = JSONArray()
+            for (connection in connections) {
+                entries.put(JSONObject().put("name", connection.name)
+                    .put("server", connection.destination.server)
+                    .put("key", connection.destination.streamKey))
             }
+            val edit = prefs.edit().remove(KEY_SERVER).remove(KEY_STREAM_KEY)
+            if (connections.isEmpty()) edit.remove(KEY_CONNECTIONS)
+            else edit.putString(KEY_CONNECTIONS, encrypt(entries.toString()))
+            edit.commit()
         } catch (e: Exception) {
             if (!e.isKeystoreFailure()) throw e
-            // The destination still works for this session; it just will not survive a restart.
-            // Drop the old one too, or the next launch would quietly bring back a replaced key.
-            Log.w(TAG, "Unable to save stream key", e)
-            prefs.edit(commit = true) {
-                remove(KEY_SERVER)
-                remove(KEY_STREAM_KEY)
-            }
+            Log.w(TAG, "Unable to save connections", e)
+            false
         }
-        Unit
     }
 
     /** Keystore operations can also fail with [ProviderException] on some devices, and with [IOException] on load. */
@@ -112,6 +121,7 @@ class KeystoreStreamDestinationStore(context: Context) : StreamDestinationStore 
     private companion object {
         const val TAG = "DestinationStore"
         const val PREFS = "stream_destination"
+        const val KEY_CONNECTIONS = "connections_sealed"
         const val KEY_SERVER = "server"
         const val KEY_STREAM_KEY = "stream_key_sealed"
         const val KEY_ALIAS = "dev.mobs.stream_key"

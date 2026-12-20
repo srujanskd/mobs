@@ -12,7 +12,10 @@ import dev.mobs.render.LogoOverlay
 import dev.mobs.render.OverlayAnchor
 import dev.mobs.render.TextOverlay
 import dev.mobs.storage.KeystoreStreamDestinationStore
+import dev.mobs.storage.StreamConnection
 import dev.mobs.storage.StreamDestinationStore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import dev.mobs.stream.DestinationProblem
 import dev.mobs.stream.DestinationResult
 import dev.mobs.stream.StreamDestination
@@ -47,17 +50,14 @@ class CameraViewModel(
     /** Set when a picked image could not be decoded; the screen clears it once shown. */
     val logoFailed = mutableLogoFailed.asStateFlow()
 
-    private val mutableDestination = MutableStateFlow<SavedDestination>(SavedDestination.Loading)
-    val destination = mutableDestination.asStateFlow()
+    private val mutableConnections = MutableStateFlow<List<StreamConnection>?>(null)
+    val connections = mutableConnections.asStateFlow()
+    private val writeLock = Mutex()
+    private val mutableSaveFailed = MutableStateFlow(false)
+    val connectionSaveFailed = mutableSaveFailed.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            val saved = destinationStore.load()
-            // A destination entered while loading is newer than whatever was on disk.
-            if (mutableDestination.value == SavedDestination.Loading) {
-                mutableDestination.value = saved?.let(SavedDestination::Ready) ?: SavedDestination.Missing
-            }
-        }
+        viewModelScope.launch { mutableConnections.value = destinationStore.load() }
     }
 
     fun bind(engine: StreamEngine, thermal: StateFlow<ThermalState>) {
@@ -106,20 +106,42 @@ class CameraViewModel(
         engine?.switchCamera()
     }
 
-    /** Validates and saves the destination, or returns why it was rejected. */
-    fun saveDestination(server: String, streamKey: String): DestinationProblem? =
-        when (val result = StreamDestination.parse(server, streamKey)) {
+    fun saveConnection(original: StreamConnection?, name: String, server: String, streamKey: String): DestinationProblem? {
+        val current = mutableConnections.value ?: return DestinationProblem.LOADING
+        val label = name.trim()
+        if (label.isEmpty()) return DestinationProblem.NAME_BLANK
+        val others = current.filterNot { it == original }
+        if (others.any { it.name.equals(label, ignoreCase = true) }) return DestinationProblem.NAME_TAKEN
+        return when (val result = StreamDestination.parse(server, streamKey)) {
             is DestinationResult.Invalid -> result.problem
             is DestinationResult.Valid -> {
-                mutableDestination.value = SavedDestination.Ready(result.destination)
-                viewModelScope.launch { destinationStore.save(result.destination) }
+                updateConnections(listOf(StreamConnection(label, result.destination)) + others)
                 null
             }
         }
+    }
+
+    fun selectConnection(connection: StreamConnection) {
+        val current = mutableConnections.value ?: return
+        if (connection in current) updateConnections(listOf(connection) + (current - connection))
+    }
+
+    fun deleteConnection(connection: StreamConnection) {
+        val current = mutableConnections.value ?: return
+        updateConnections(current - connection)
+    }
+
+    private fun updateConnections(updated: List<StreamConnection>) {
+        if (engine?.state?.value?.streamActive == true) return
+        mutableConnections.value = updated
+        viewModelScope.launch {
+            writeLock.withLock { mutableSaveFailed.value = !destinationStore.save(updated) }
+        }
+    }
 
     fun goLive() {
         val engine = engine ?: return
-        val destination = (mutableDestination.value as? SavedDestination.Ready)?.destination ?: return
+        val destination = mutableConnections.value?.firstOrNull()?.destination ?: return
         val current = engine.state.value
         if (current.streamActive || current.profileError != null || current.heatMode == dev.mobs.stream.HeatMode.COOLDOWN) return
         // The service would stop it again immediately; the screen shows why.
@@ -184,10 +206,4 @@ class CameraViewModel(
             }
         }
     }
-}
-
-sealed interface SavedDestination {
-    data object Loading : SavedDestination
-    data object Missing : SavedDestination
-    data class Ready(val destination: StreamDestination) : SavedDestination
 }

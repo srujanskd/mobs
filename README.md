@@ -2,13 +2,20 @@
 
 Native Android IRL streaming app with an OBS-style scene creator. Create and save multiple scenes, add rear/front cameras, text, owned images, color layers, and HTTPS web overlays, drag and resize sources, reorder layers, change opacity/visibility, and lock placement. Save keeps a draft; Apply changes output, and the camera screen has direct scene-switch buttons. Supported phones can capture front and rear simultaneously into the same 1920x1080 stream. Concurrent-camera capability and exact session configurations are checked at runtime; phone capture, orientation, power, and endurance acceptance remain unverified.
 
-Camera/microphone capture and RTMPS run in a foreground service behind `StreamEngine`. Stream setup uses a Keystore-encrypted destination, with mute, connection state, bitrate adaptation, reconnects, preview-off mode, thermal protection, and confirmed stop. The scene compositor sends surface textures to the existing hardware encoder and keeps the audio/transport session across scene cuts. The draft editor uses labeled camera tiles; Apply and the main camera preview show the actual composed output. YouTube sign-in, native chat, goal sources, DJI, crop controls, and scene audio policies remain future work.
+Camera/microphone capture and RTMPS run in a foreground service behind `StreamEngine`. Mobs supports named, Keystore-encrypted connections, with mute, connection state, bitrate adaptation, reconnects, preview-off mode, thermal protection, and confirmed stop. The scene compositor sends surface textures to the existing hardware encoder and keeps the audio/transport session across scene cuts. The draft editor uses labeled camera tiles; Apply and the main camera preview show the actual composed output. YouTube sign-in, native chat, goal sources, DJI, crop controls, and scene audio policies remain future work.
 
 The product scope and device acceptance gates are in [the Android streaming plan](docs/android-streaming-plan.md). The current milestone is general scene composition and device-validated dual capture at 1080p30. A goal source and full-feature phone acceptance remain open.
 
+## Stream connections
+
+Open the gear before going live to add, edit, select, or delete a connection. **Save and select** makes that destination active. Mobs remembers the selection and streams to one connection at a time.
+
+- For YouTube, keep the default RTMPS server and enter your stream key.
+- For a local server without authentication, enter the complete publish URL, such as `rtmp://192.168.1.5:1935/live/irl`, and leave the key blank. Replace the example address and path with the ones your server expects.
+
 ## Download
 
-Download [mobs-v0.4.3.apk](https://github.com/srujanskd/mobs/releases/download/v0.4.3/mobs-v0.4.3.apk) for Android 10 or newer. The optimized APK uses the same testing key as v0.4.2 and supports in-place upgrades. See the [release notes](https://github.com/srujanskd/mobs/releases/tag/v0.4.3), [SHA-256 checksum](https://github.com/srujanskd/mobs/releases/download/v0.4.3/SHA256SUMS), and [changelog](CHANGELOG.md).
+Download [mobs-v0.5.0.apk](https://github.com/srujanskd/mobs/releases/download/v0.5.0/mobs-v0.5.0.apk) for Android 10 or newer. The optimized APK uses the same testing key as v0.4.3 and supports in-place upgrades. See the [release notes](https://github.com/srujanskd/mobs/releases/tag/v0.5.0), [SHA-256 checksum](https://github.com/srujanskd/mobs/releases/download/v0.5.0/SHA256SUMS), and [changelog](CHANGELOG.md).
 
 ## Heat management
 

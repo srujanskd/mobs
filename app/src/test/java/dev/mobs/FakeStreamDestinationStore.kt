@@ -1,22 +1,23 @@
 package dev.mobs
 
+import dev.mobs.storage.StreamConnection
 import dev.mobs.storage.StreamDestinationStore
 import dev.mobs.stream.StreamDestination
 import kotlinx.coroutines.CompletableDeferred
 
-/** [load] suspends until [loaded] completes, so a test can hold the disk read open. */
 class FakeStreamDestinationStore : StreamDestinationStore {
-    val loaded = CompletableDeferred<StreamDestination?>()
-    val saved = mutableListOf<StreamDestination>()
+    val loaded = CompletableDeferred<List<StreamConnection>>()
+    val saved = mutableListOf<List<StreamConnection>>()
 
-    override suspend fun load() = loaded.await()
+    override suspend fun load() = saved.lastOrNull() ?: loaded.await()
 
-    override suspend fun save(destination: StreamDestination) {
-        saved += destination
+    override suspend fun save(connections: List<StreamConnection>): Boolean {
+        saved += connections
+        return true
     }
 
     companion object {
         fun holding(destination: StreamDestination?) =
-            FakeStreamDestinationStore().apply { loaded.complete(destination) }
+            FakeStreamDestinationStore().apply { loaded.complete(listOfNotNull(destination?.let(StreamConnection::legacy))) }
     }
 }

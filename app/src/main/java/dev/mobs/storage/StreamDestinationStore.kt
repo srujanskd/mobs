@@ -2,10 +2,17 @@ package dev.mobs.storage
 
 import dev.mobs.stream.StreamDestination
 
-/** Persists the single stream-key destination used until YouTube sign-in replaces it. */
-interface StreamDestinationStore {
-    /** The saved destination, or null when none is saved or it can no longer be decrypted. */
-    suspend fun load(): StreamDestination?
+data class StreamConnection(val name: String, val destination: StreamDestination) {
+    companion object {
+        fun legacy(destination: StreamDestination) = StreamConnection(
+            if (destination.server == StreamDestination.YOUTUBE_RTMPS_SERVER) "YouTube" else "My stream",
+            destination,
+        )
+    }
+}
 
-    suspend fun save(destination: StreamDestination)
+/** The selected connection comes first, followed by the other saved connections. */
+interface StreamDestinationStore {
+    suspend fun load(): List<StreamConnection>
+    suspend fun save(connections: List<StreamConnection>): Boolean
 }

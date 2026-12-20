@@ -4,6 +4,7 @@ import dev.mobs.FakeStreamDestinationStore
 import dev.mobs.FakeStreamEngine
 import dev.mobs.render.LogoDecoder
 import dev.mobs.render.OverlayAnchor
+import dev.mobs.storage.StreamConnection
 import dev.mobs.stream.CameraStatus
 import dev.mobs.stream.DestinationProblem
 import dev.mobs.stream.DestinationResult
@@ -83,7 +84,7 @@ class CameraViewModelTest {
         val viewModel = CameraViewModel(FakeStreamDestinationStore.holding(youtube), noLogo)
         viewModel.bind(engine, MutableStateFlow(ThermalState()))
         runCurrent()
-        assertEquals(SavedDestination.Ready(youtube), viewModel.destination.value)
+        assertEquals(listOf(StreamConnection.legacy(youtube)), viewModel.connections.value)
         viewModel.goLive()
         viewModel.goLive()
         assertEquals(listOf(youtube), engine.started)
@@ -99,11 +100,11 @@ class CameraViewModelTest {
         val viewModel = CameraViewModel(FakeStreamDestinationStore.holding(null), noLogo)
         viewModel.bind(engine, MutableStateFlow(ThermalState()))
         runCurrent()
-        assertEquals(SavedDestination.Missing, viewModel.destination.value)
+        assertEquals(emptyList<StreamConnection>(), viewModel.connections.value)
         viewModel.goLive()
         assertTrue(engine.started.isEmpty())
 
-        viewModel.saveDestination(youtube.server, youtube.streamKey)
+        viewModel.saveConnection(null, "Studio", youtube.server, youtube.streamKey)
         engine.state.value = engine.state.value.copy(profileError = "rejected")
         viewModel.goLive()
         assertTrue(engine.started.isEmpty())
@@ -146,24 +147,58 @@ class CameraViewModelTest {
         val store = FakeStreamDestinationStore.holding(youtube)
         val viewModel = CameraViewModel(store, noLogo)
         runCurrent()
-        assertEquals(DestinationProblem.KEY_BLANK, viewModel.saveDestination(youtube.server, " "))
+        assertEquals(DestinationProblem.KEY_BLANK, viewModel.saveConnection(null, "Studio", youtube.server, " "))
         runCurrent()
-        assertEquals(SavedDestination.Ready(youtube), viewModel.destination.value)
+        assertEquals(listOf(StreamConnection.legacy(youtube)), viewModel.connections.value)
         assertTrue(store.saved.isEmpty())
     }
 
     @Test
-    fun destinationSavedWhileLoadingIsNotReplacedByTheStaleLoad() = runTest {
+    fun cannotOverwriteConnectionsWhileLoading() = runTest {
         val store = FakeStreamDestinationStore()
-        val viewModel = CameraViewModel(store, noLogo)
+        val model = CameraViewModel(store, noLogo)
         runCurrent()
-        assertEquals(SavedDestination.Loading, viewModel.destination.value)
-        assertNull(viewModel.saveDestination("rtmps://example.com/live", "fresh"))
-        store.loaded.complete(youtube)
+        assertNull(model.connections.value)
+        assertEquals(DestinationProblem.LOADING, model.saveConnection(null, "Local", "rtmp://lan/live/irl", ""))
+        store.loaded.complete(listOf(StreamConnection.legacy(youtube)))
         runCurrent()
-        val ready = viewModel.destination.value as SavedDestination.Ready
-        assertEquals("fresh", ready.destination.streamKey)
-        assertEquals(listOf(ready.destination), store.saved)
+        assertEquals(youtube, model.connections.value!!.single().destination)
+        assertTrue(store.saved.isEmpty())
+    }
+
+    @Test
+    fun manageConnectionsAndStreamToTheRestoredSelection() = runTest {
+        val store = FakeStreamDestinationStore.holding(youtube)
+        val model = CameraViewModel(store, noLogo)
+        runCurrent()
+        val url = "rtmp://192.168.1.5:1935/live/irl"
+        assertNull(model.saveConnection(null, "Local", url, ""))
+        val local = model.connections.value!!.first()
+        assertEquals(url, local.destination.endpoint)
+        assertEquals(DestinationProblem.NAME_TAKEN, model.saveConnection(null, " local ", url, ""))
+        assertNull(model.saveConnection(local, "LAN", url, ""))
+        runCurrent()
+        assertEquals(listOf("LAN", "YouTube"), store.saved.last().map { it.name })
+
+        val engine = FakeStreamEngine()
+        val restored = CameraViewModel(store, noLogo)
+        restored.bind(engine, MutableStateFlow(ThermalState()))
+        runCurrent()
+        val (lan, studio) = restored.connections.value!!
+        restored.goLive()
+        restored.deleteConnection(lan)
+        assertEquals(lan, restored.connections.value!!.first())
+        restored.stopStream()
+        restored.selectConnection(studio)
+        restored.goLive()
+        assertEquals(listOf(url, youtube.endpoint), engine.started.map { it.endpoint })
+        restored.stopStream()
+        restored.deleteConnection(studio)
+        assertEquals(listOf(lan), restored.connections.value)
+        restored.deleteConnection(lan)
+        runCurrent()
+        assertTrue(store.saved.last().isEmpty())
+        restored.unbind()
     }
 
     @Test

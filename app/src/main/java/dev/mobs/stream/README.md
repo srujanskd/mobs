@@ -13,7 +13,7 @@ storage or UI.
   independently of the editor screen. Declared with the camera and microphone service types, so it
   must be started from a visible user action with both permissions already granted.
 
-- `StreamDestination.kt` — validated RTMP(S) server plus stream key. The key appears only in the
+- `StreamDestination.kt` — validated RTMP(S) server plus an optional stream key. A keyless publish URL goes directly to the transport. The key appears only in the
   endpoint handed to the engine; `toString()` and `ConnectionState` carry the server alone.
 - `ReconnectPolicy.kt` — exponential backoff (1 s doubling to 30 s, 20 attempts per outage). The
   budget resets on every successful connection. RootEncoder's own retry counter is set unbounded

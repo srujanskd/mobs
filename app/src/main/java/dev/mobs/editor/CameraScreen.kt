@@ -88,6 +88,7 @@ import dev.mobs.render.TextOverlay
 import dev.mobs.stream.CameraFacing
 import dev.mobs.stream.CameraStatus
 import dev.mobs.stream.ConnectionState
+import dev.mobs.storage.StreamConnection
 import dev.mobs.stream.DestinationProblem
 import dev.mobs.stream.HeatMode
 import dev.mobs.stream.VideoProfile
@@ -129,7 +130,9 @@ fun CameraScreen(
         onDispose { viewModel.unbind() }
     }
     val editorState by viewModel.state.collectAsStateWithLifecycle()
-    val destination by viewModel.destination.collectAsStateWithLifecycle()
+    val connections by viewModel.connections.collectAsStateWithLifecycle()
+    val selected = connections?.firstOrNull()
+    val saveFailed by viewModel.connectionSaveFailed.collectAsStateWithLifecycle()
     val thermal by viewModel.thermal.collectAsStateWithLifecycle()
     var showCameraSettings by rememberSaveable { mutableStateOf(false) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
@@ -198,6 +201,9 @@ fun CameraScreen(
 
     val pinchCamera = state.scene?.sources?.firstOrNull { it.visible && it.opacity > 0f && it.kind in Scene.CAMERA_KINDS }
     val context = LocalContext.current
+    LaunchedEffect(saveFailed) {
+        if (saveFailed) Toast.makeText(context, R.string.setup_save_failed, Toast.LENGTH_LONG).show()
+    }
     val dual = state.scene?.cameras?.size == 2
     val pinchRange = remember(pinchCamera?.kind, dual, context) {
         pinchCamera?.let { dev.mobs.render.scenePinchZoomRange(context, it.kind, dual) } ?: (1f..1f)
@@ -279,7 +285,7 @@ fun CameraScreen(
                             } else showCameraSettings = true
                         })
                         StudioAction(StudioIcon.LAYERS, "Scene editor", enabled = collection != null, onClick = { showScenes = true })
-                        StudioAction(StudioIcon.SETTINGS, stringResource(R.string.action_stream_setup), enabled = !state.streamActive && destination != SavedDestination.Loading, onClick = { showSetup = true })
+                        StudioAction(StudioIcon.SETTINGS, stringResource(R.string.action_stream_setup), enabled = !state.streamActive && connections != null, onClick = { showSetup = true })
                         if (state.streamActive) StudioAction(StudioIcon.EYE, stringResource(R.string.action_preview_off), onClick = { previewOff = true })
                         else {
                             val context = LocalContext.current
@@ -294,14 +300,18 @@ fun CameraScreen(
                         }
                     }
                     Column(Modifier.weight(1f).background(Color(0x990C1018), RoundedCornerShape(12.dp)).padding(8.dp)) {
+                        if (!state.streamActive && selected != null) {
+                            Text(selected.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.clickable { showSetup = true })
+                        }
                         ThermalStatus(thermal)
                         if (state.heatMode == dev.mobs.stream.HeatMode.WARM) Text(stringResource(R.string.heat_warm), color = Color.White,
                             style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     when {
                         state.streamActive -> Button(onClick = { confirmStop = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE95573)), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) { Text(stringResource(R.string.action_stop_stream)) }
-                        destination is SavedDestination.Ready -> Button(onClick = viewModel::goLive, enabled = state.profileError == null && !thermal.level.isCritical() && state.heatMode != dev.mobs.stream.HeatMode.COOLDOWN, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) { Text(stringResource(R.string.action_go_live)) }
-                        else -> Button(onClick = { showSetup = true }, enabled = destination == SavedDestination.Missing, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) { Text(stringResource(R.string.action_set_up_stream)) }
+                        selected != null -> Button(onClick = viewModel::goLive, enabled = state.profileError == null && !thermal.level.isCritical() && state.heatMode != dev.mobs.stream.HeatMode.COOLDOWN, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) { Text(stringResource(R.string.action_go_live)) }
+                        else -> Button(onClick = { showSetup = true }, enabled = connections != null, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) { Text(stringResource(R.string.action_set_up_stream)) }
                     }
                 }
             }
@@ -331,14 +341,8 @@ fun CameraScreen(
         confirmButton = { TextButton(onClick = { showCameraSettings = false }) { Text("Done") } },
     )
 
-    if (showSetup) {
-        StreamSetupDialog(
-            saved = (destination as? SavedDestination.Ready)?.destination,
-            onSave = { server, key ->
-                viewModel.saveDestination(server, key).also { if (it == null) showSetup = false }
-            },
-            onDismiss = { showSetup = false },
-        )
+    if (showSetup && connections != null && !state.streamActive) {
+        ConnectionsDialog(connections.orEmpty(), viewModel) { showSetup = false }
     }
     val logo = state.logoOverlay
     if (showLogo && logo != null) {
@@ -557,24 +561,80 @@ private fun rememberElapsedMs(sinceElapsedMs: Long?): Long {
     return elapsed
 }
 
+@Composable
+private fun ConnectionsDialog(connections: List<StreamConnection>, model: CameraViewModel, onDismiss: () -> Unit) {
+    var editing by remember { mutableStateOf<StreamConnection?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<StreamConnection?>(null) }
+    if (adding || editing != null || connections.isEmpty()) {
+        StreamSetupDialog(
+            saved = editing,
+            onSave = { name, server, key ->
+                model.saveConnection(editing, name, server, key).also { if (it == null) onDismiss() }
+            },
+            onDismiss = {
+                if (connections.isEmpty()) onDismiss()
+                adding = false
+                editing = null
+            },
+        )
+        return
+    }
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.setup_confirm_delete, target.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    model.deleteConnection(target)
+                    deleting = null
+                    if (connections.size == 1) onDismiss()
+                }) { Text(stringResource(R.string.setup_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.setup_cancel)) } },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setup_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                connections.forEachIndexed { index, connection ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val select = { model.selectConnection(connection); onDismiss() }
+                        androidx.compose.material3.RadioButton(selected = index == 0, onClick = select)
+                        Text(connection.name, Modifier.weight(1f).clickable(onClick = select).padding(vertical = 12.dp))
+                        TextButton(onClick = { editing = connection }) { Text(stringResource(R.string.setup_edit)) }
+                        TextButton(onClick = { deleting = connection }) { Text(stringResource(R.string.setup_delete)) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { adding = true }) { Text(stringResource(R.string.setup_add)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}
+
 /**
  * The stream key is held in plain `remember` state, not `rememberSaveable`, so it never enters
  * the saved-instance-state bundle.
  */
 @Composable
 private fun StreamSetupDialog(
-    saved: StreamDestination?,
-    onSave: (server: String, streamKey: String) -> DestinationProblem?,
+    saved: StreamConnection?,
+    onSave: (name: String, server: String, streamKey: String) -> DestinationProblem?,
     onDismiss: () -> Unit,
 ) {
-    var server by remember { mutableStateOf(saved?.server ?: StreamDestination.YOUTUBE_RTMPS_SERVER) }
-    var streamKey by remember { mutableStateOf(saved?.streamKey.orEmpty()) }
+    var name by remember { mutableStateOf(saved?.name.orEmpty()) }
+    var server by remember { mutableStateOf(saved?.destination?.server ?: StreamDestination.YOUTUBE_RTMPS_SERVER) }
+    var streamKey by remember { mutableStateOf(saved?.destination?.streamKey.orEmpty()) }
     var keyVisible by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<DestinationProblem?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.setup_title)) },
+        title = { Text(stringResource(if (saved == null) R.string.setup_add else R.string.setup_edit_title)) },
         text = {
             // Landscape-locked: with the keyboard up the dialog has little height, so let it scroll
             // instead of squeezing the fields.
@@ -583,6 +643,13 @@ private fun StreamSetupDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(stringResource(R.string.setup_body), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; problem = null },
+                    label = { Text(stringResource(R.string.setup_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     value = server,
                     onValueChange = { server = it; problem = null },
@@ -614,7 +681,7 @@ private fun StreamSetupDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { problem = onSave(server, streamKey) }) {
+            TextButton(onClick = { problem = onSave(name, server, streamKey) }) {
                 Text(stringResource(R.string.setup_save))
             }
         },
@@ -727,6 +794,9 @@ private fun OverlayAnchor.label() = when (this) {
 }
 
 private fun DestinationProblem.message() = when (this) {
+    DestinationProblem.LOADING -> R.string.setup_loading
+    DestinationProblem.NAME_BLANK -> R.string.setup_name_blank
+    DestinationProblem.NAME_TAKEN -> R.string.setup_name_taken
     DestinationProblem.SERVER_SCHEME -> R.string.setup_error_scheme
     DestinationProblem.SERVER_MALFORMED -> R.string.setup_error_malformed
     DestinationProblem.SERVER_APP_MISSING -> R.string.setup_error_app
